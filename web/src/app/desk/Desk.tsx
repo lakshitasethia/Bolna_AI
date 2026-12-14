@@ -163,6 +163,7 @@ export default function Desk() {
   // Keep the desk in step with a load until it settles.
   function follow(id: string) {
     if (poll.current) clearInterval(poll.current);
+    let settledAt: number | undefined;
     poll.current = setInterval(async () => {
       const r = await fetch(`/api/loads/${id}`).catch(() => null);
       // Loads are held in memory, so a server restart loses them for good.
@@ -176,8 +177,15 @@ export default function Desk() {
       const next: Load | null = await r.json().catch(() => null);
       if (!next) return;
       setLoad(next);
-      // A phone-in transcript can arrive from Bolna after the load settles.
-      if (next.status !== "calling" && (next.source !== "phone" || next.intake) && poll.current) clearInterval(poll.current);
+      if (next.status === "calling") return;
+      // Bolna sends each real call's transcript, and the phone-in's, after the
+      // call ends, which can be after the load settles. Keep polling until they
+      // arrive, for up to three minutes.
+      settledAt ??= Date.now();
+      const waiting =
+        (next.source === "phone" && !next.intake) ||
+        next.calls.some((c) => c.live && !c.transcriptFinal && c.status !== "no_answer" && c.status !== "failed");
+      if ((!waiting || Date.now() - settledAt > 180_000) && poll.current) clearInterval(poll.current);
     }, 700);
   }
 
@@ -609,7 +617,7 @@ export default function Desk() {
                 <Board events={load.board} start={load.createdAt} />
                 <div className={styles.cards}>
                   {load.calls.map((c) => (
-                    <CallCard key={c.id} call={c} lines={3} />
+                    <CallCard key={c.id} call={c} lines={c.live ? 8 : 3} />
                   ))}
                 </div>
               </>

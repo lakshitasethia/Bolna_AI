@@ -1,3 +1,5 @@
+import type { Details } from "./details.ts";
+
 export interface Contact {
   id: string;
   name: string;
@@ -65,7 +67,9 @@ export interface Call {
   driverPhone?: string;
   detailRetries?: { vehicle_number?: number; driver_phone?: number };
   detailsToCheck?: boolean; // the owner's numbers never passed our checks; a person should confirm them
+  details?: Details; // a real call collecting the truck and driver numbers, once the rate is agreed
   transcript: Turn[];
+  transcriptFinal?: boolean; // Bolna's own transcript has arrived; before that it's the lines the tools saw
   rival?: number; // the locked rate this agent last used as leverage
   startedAt?: number;
   endedAt?: number;

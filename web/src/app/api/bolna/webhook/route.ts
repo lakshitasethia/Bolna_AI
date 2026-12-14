@@ -29,7 +29,11 @@ export async function POST(req: Request) {
   const { load, call } = found;
   const now = Date.now();
 
-  if (body.transcript) call.transcript = parseTranscript(body.transcript, now);
+  // Bolna's transcript replaces the lines the tools logged during the call.
+  if (body.transcript) {
+    call.transcript = parseTranscript(body.transcript, now);
+    call.transcriptFinal = true;
+  }
 
   if (!isDone(call)) {
     switch (body.status) {

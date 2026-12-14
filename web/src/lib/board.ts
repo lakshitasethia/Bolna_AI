@@ -34,12 +34,12 @@ export function termsFor(load: Load, call: Call): BoardTerms {
 }
 
 // The reply to a quote that mustn't change anything: a finished call stays
-// finished, and an owner who has agreed a rate can't push it up afterwards.
-// Pass NaN for an implausible quote: once a rate is agreed, stray digits are a
-// vehicle or driver number, so the agent carries on instead of starting over.
-export function quoteGuard(call: Call, quote: number) {
+// finished, and an agreed rate is fixed. Digits heard after agreement are part
+// of a vehicle or driver number (half a phone number once became a ₹22,314
+// "rate"), so the agent carries on instead of renegotiating.
+export function quoteGuard(call: Call) {
   if (isDone(call)) return { ok: true, say: "Dhanyavaad!" };
-  if (call.agreedRate !== undefined && !(quote < call.agreedRate)) {
+  if (call.agreedRate !== undefined) {
     const rate = call.agreedRate;
     return { action: "continue" as const, rate, say: `Rate ${inr(rate)} hi rahega. Jo number baaki hai, woh bataiye.` };
   }

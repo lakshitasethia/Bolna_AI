@@ -61,6 +61,10 @@ export function closeUnreported(call: Call, now: number) {
 // it has got from what the tools have recorded.
 export function callStage(call: Call): string | undefined {
   if (!call.live || call.status !== "talking") return undefined;
+  if (call.details) {
+    const step = { vehicle: "taking the truck number", phone: "taking the driver's number", confirm: "reading the details back", done: "closing" }[call.details.stage];
+    return `Rate agreed at ${inr(call.agreedRate ?? 0)}, ${step}`;
+  }
   if (call.agreedRate !== undefined) return `Rate agreed at ${inr(call.agreedRate)}, collecting truck and driver numbers`;
   if (call.offers.length || call.quotes.length) return "Bargaining on the rate";
   return "Checking the truck is free";
