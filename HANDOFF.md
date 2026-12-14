@@ -35,14 +35,25 @@ The project has been built on free tiers only.
 | Start command | `npm start` |
 | Instance type | Free |
 
-Environment variables on Render: `BOLNA_API_KEY`, `BOLNA_AGENT_ID`, `BOLNA_INTAKE_AGENT_ID`, `BHAADA_TOOL_TOKEN`, `BHAADA_OWNER_PHONES`, and `NODE_VERSION=24`.
+Environment variables on Render (in the env group `bhaada`): `BOLNA_API_KEY`, `BOLNA_AGENT_ID`, `BOLNA_INTAKE_AGENT_ID`, `BHAADA_TOOL_TOKEN`, `BHAADA_OWNER_PHONES`, and `NODE_VERSION=24`.
+
+Optional:
+
+| Variable | What it does |
+|---|---|
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | Saves loads to an Upstash Redis database, so restarts and sleeps don't wipe them. Without them, loads live in memory only |
+| `DESK_PASSCODE_SHA256` | Changes the desk passcode: the SHA-256 of the new one (`printf %s 'new-code' \| shasum -a 256`). Without it, the passcode set in `web/src/lib/access.ts` applies |
+| `BHAADA_MAX_CALLS_PER_HOUR` | Ceiling on real calls per hour across the server. Default 30 |
+| `BHAADA_RETRY_SECONDS` | How long to wait before calling a busy or unanswered owner once more. Default 60, `0` turns it off |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Booking alerts to the transporter on Telegram |
 
 ### Things that will catch you out
 
 - **A push doesn't update the agents.** Render deploys the app from `main`, but the prompts and settings in `web/scripts/` live on Bolna. After changing them, run `cd web && node scripts/bolna-setup.mjs`. It updates the agents on Bolna straight away, so any later call picks up the change.
 - **The setup script reads `web/.env.local`.** `PUBLIC_URL` there must stay `https://bhaada-goa.onrender.com`, or the agents get pointed somewhere else.
-- **Every Render restart wipes all loads.** Sleeping and deploying both restart it, so don't push during a live call. After a restart, a call still in progress gets "Unknown load or call" from the tools.
-- **The site sleeps when idle.** The first request took 46 seconds when measured on 31 Oct. Open the site a minute or two before a demo.
+- **Real calls and phone-ins need the desk passcode.** Type it under "[04] Calls" on the desk. Simulated runs don't need it.
+- **Every Render restart wipes all loads, unless Upstash is set up.** Sleeping and deploying both restart it, so don't push during a live call. A call still in progress gets "Unknown load or call" from the tools; with Upstash, its load is closed on restart (an agreed rate still books, flagged).
+- **The site sleeps when idle.** The `Keep the server awake` GitHub Action pings it every 10 minutes from 08:30 to 23:30 IST. Outside those hours the first request can take a minute; the desk then says to wait and click again, and a repeated click can't dial anyone twice. Render's free plan has 750 instance hours a month across the whole workspace, so keep the window as it is or suspend unused services.
 - **`BHAADA_TOOL_TOKEN` must match.** The setup script stores it in the agents' tools, and Render checks it. Change it in both places, or every tool call returns 401.
 
 ## Access you will need
@@ -134,10 +145,10 @@ The full real call took 110 seconds. One clean call shows the flow can work, not
 
 The site is public and has no login. This matters more than anything else on this list.
 
-- **Anyone can place calls.** `POST /api/loads` with `mode: "live"` and `POST /api/bolna/session` need no auth, so a visitor can ring phones and spend Bolna credits. A passcode on these two routes was planned but not added.
-- **Load data is exposed.** Load responses include owners' phone numbers and the transporter's maximum rate. Anyone who gets a load can read them, so a phoned-in load exposes the numbers in `BHAADA_OWNER_PHONES`. Strip these fields from what the browser receives.
-- **The webhook has no auth.** Anyone with an execution id could change a call's status.
-- **The tool check fails open.** `toolAuthorized` allows everything if `BHAADA_TOOL_TOKEN` is unset. It should refuse instead.
+- **Done:** real calls and phone-ins need the desk passcode; an hourly call limit; a number already on a call can't be dialled again; a retried click reuses its load; loads read without the passcode show only the last four digits of phone numbers; the tool check refuses everything in production when `BHAADA_TOOL_TOKEN` is unset.
+- **The passcode is weak.** It's guessable and its hash is in a public repo. Set `DESK_PASSCODE_SHA256` to a stronger one before sharing the link widely.
+- **The webhook has no token.** It only acts on Bolna execution ids it already knows, which can't be guessed, but a token in the webhook URL would be stricter. Test it on a real call before relying on it.
+- **Load data still includes the maximum rate.** The desk needs it; a shared load link shows it.
 
 ### 2. Test on real calls
 
@@ -152,7 +163,7 @@ The site is public and has no login. This matters more than anything else on thi
 |---|---|
 | The agent skipped the read-back of numbers and rate on the real call, though the prompt requires it | A misheard number wouldn't get caught by the owner |
 | When an owner gave a partial answer ("98"), the agent asked for the first five digits twice | Clunky, but it recovered |
-| Nothing times out a live call. If Bolna's final webhook never arrives, the load stays "calling" and never books | A load can hang forever |
+| Fixed: a live call still open 12 minutes after it started is closed the way a dropped line is, so the load settles | |
 
 ### 4. Ideas taken off the site
 
@@ -165,16 +176,16 @@ These two were on the landing page as scripted examples. They were never built, 
 
 | Gap | Today |
 |---|---|
-| **Telling people the result** | The agent promises the owner confirmation within ten minutes and tells the transporter details will follow, but no code contacts the winner, the released owners or the transporter. Telegram is the only channel, and it goes to one configured chat |
+| **Telling people the result** | The desk's booking banner has WhatsApp links that open the confirmation, typed in, for the owner and the driver. Sending it automatically needs a WhatsApp Business or SMS provider. Released owners aren't told |
 | **Booking alerts** | Create a bot, then set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` on Render |
-| **Database** | The in-memory store loses everything on restart. Redis or Postgres would also allow more than one instance |
+| **Database** | Optional Upstash Redis snapshot (see Render settings). Still one instance: the store is in memory, Redis only saves and restores it |
 | **Owner list** | Six hard-coded demo owners in `web/src/lib/demo.ts`. No per-transporter network and no matching by lane or truck type |
 | **Accounts** | Single-tenant, with no transporter login |
 | **Real dial-in number** | The browser call stands in for it. A number costs money and Indian numbers need compliance work |
 | **Scale** | The Bolna trial allows two concurrent calls to verified numbers. A real six-owner run needs a paid plan |
-| **Always-on hosting** | The free Render instance sleeps. A paid instance fixes that |
+| **Always-on hosting** | The free Render instance sleeps outside the keep-awake hours. A paid instance ($7/month) fixes that |
 | **Outbound-calling compliance** | Not looked into. Check the rules for automated calls in India before calling real owners at scale |
-| **Tests for the routes and the desk** | Tests cover the rules and simulator. Routes, `dispatch.ts` and the UI have none |
+| **Tests for the desk UI** | Routes, number collection, the guards and the call-back are tested and run on every push (GitHub Actions). The desk UI has no tests |
 
 ## Working on it safely
 

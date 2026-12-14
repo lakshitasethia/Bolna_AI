@@ -92,6 +92,12 @@ export function CallCard({ call, lines = 3 }: { call: Call; lines?: number }) {
         </ul>
       )}
 
+      {call.recordingUrl && (
+        <a className={`${styles.recording} mono`} href={call.recordingUrl} target="_blank" rel="noreferrer">
+          Listen to the call
+        </a>
+      )}
+
       {call.status === "booked" && call.vehicle && (
         <p className={styles.result}>
           {call.vehicle}, driver {call.driverPhone}

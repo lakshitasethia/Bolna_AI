@@ -544,6 +544,36 @@
   color: var(--brand-ink);
 }
 
+.confirm {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.confirm a,
+.bookings a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.bookings {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.bookings li {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.bookings li[data-flagged="true"] strong::before {
+  content: "⚠ ";
+}
+
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));

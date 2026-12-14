@@ -74,6 +74,8 @@ export interface Call {
   startedAt?: number;
   endedAt?: number;
   executionId?: string;
+  retries?: number; // times this owner was called again after no answer or busy
+  recordingUrl?: string; // Bolna's recording of a real call
   sim?: SimState;
 }
 

@@ -61,7 +61,8 @@ export function toE164(phone: string) {
 // Bolna custom functions send a bearer token we choose (BHAADA_TOOL_TOKEN).
 export function toolAuthorized(req: Request) {
   const token = process.env.BHAADA_TOOL_TOKEN;
-  if (!token) return true;
+  // Without a token, only local development and tests are let through.
+  if (!token) return process.env.NODE_ENV !== "production";
   return req.headers.get("authorization") === `Bearer ${token}`;
 }
 

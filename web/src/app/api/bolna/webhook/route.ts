@@ -1,6 +1,7 @@
 // Bolna agent webhook: call status updates and the final transcript.
 import { settleAndNotify } from "@/lib/finish.ts";
 import { closeUnreported, isDone } from "@/lib/loads.ts";
+import { scheduleRetry, shouldRetry } from "@/lib/retry.ts";
 import { findCallByExecution, intakeSession, latestForSession } from "@/lib/store.ts";
 import type { Turn } from "@/lib/types.ts";
 
@@ -9,6 +10,7 @@ interface Execution {
   execution_id?: string;
   status?: string;
   transcript?: string;
+  telephony_data?: { recording_url?: string | null };
 }
 
 export async function POST(req: Request) {
@@ -30,6 +32,9 @@ export async function POST(req: Request) {
   const now = Date.now();
 
   // Bolna's transcript replaces the lines the tools logged during the call.
+  const recording = body.telephony_data?.recording_url;
+  if (recording && /^https:\/\//.test(recording)) call.recordingUrl = recording;
+
   if (body.transcript) {
     call.transcript = parseTranscript(body.transcript, now);
     call.transcriptFinal = true;
@@ -46,6 +51,10 @@ export async function POST(req: Request) {
         break;
       case "no-answer":
       case "busy":
+        if (shouldRetry(load, call)) {
+          scheduleRetry(load, call, now);
+          break;
+        }
         call.status = "no_answer";
         call.endedAt = now;
         break;

@@ -1,23 +1,40 @@
+import { PASSCODE_HEADER, passcodeOk } from "@/lib/access.ts";
 import { bolnaConfigured } from "@/lib/bolna.ts";
 import { dispatch } from "@/lib/dispatch.ts";
 import { createLoad, hasPhone } from "@/lib/loads.ts";
-import { latestForSession, saveLoad } from "@/lib/store.ts";
+import { forBrowser } from "@/lib/exposure.ts";
+import { dialProblem } from "@/lib/guard.ts";
+import { latestForSession, loadForRequest, rememberRequest, saveLoad } from "@/lib/store.ts";
 import type { LoadInput } from "@/lib/types.ts";
 
 // The desk polls this after a phone-in, to find the load the transporter just posted.
 export async function GET(req: Request) {
   const session = new URL(req.url).searchParams.get("session");
   const load = session ? latestForSession(session) : undefined;
-  return load ? Response.json(load) : Response.json({ error: "No load yet." }, { status: 404 });
+  const full = passcodeOk(req.headers.get(PASSCODE_HEADER));
+  return load ? Response.json(forBrowser(load, full)) : Response.json({ error: "No load yet." }, { status: 404 });
 }
 
 export async function POST(req: Request) {
-  const input = (await req.json().catch(() => null)) as LoadInput | null;
+  const input = (await req.json().catch(() => null)) as (LoadInput & { requestId?: string }) | null;
   const problem = validate(input);
   if (problem) return Response.json({ error: problem }, { status: 400 });
 
+  // The same click, sent again after a slow answer: hand back the load it made.
+  const repeat = loadForRequest(input!.requestId);
+  if (repeat) return Response.json(repeat, { status: 200 });
+
+  if (input!.mode === "live") {
+    if (!passcodeOk(req.headers.get(PASSCODE_HEADER))) {
+      return Response.json({ error: "Enter the desk passcode to make real calls.", passcode: true }, { status: 401 });
+    }
+    const busy = dialProblem(input!.contacts);
+    if (busy) return Response.json({ error: busy }, { status: 409 });
+  }
+
   const load = createLoad(input!);
   saveLoad(load);
+  rememberRequest(input!.requestId, load.id);
 
   await dispatch(load);
 

@@ -277,6 +277,12 @@ function trimTo(start: string, heard: string, want: number): string | null {
   return dropEchoes(start + digitGroups(heard).join(""), want);
 }
 
+// Indian state and union territory codes, old ones included (OR, UA, DD, DN).
+const STATE_CODES = new Set(
+  "AN AP AR AS BR CH CG DD DL DN GA GJ HP HR JH JK KA KL LA LD MH ML MN MP MZ NL OD OR PB PY RJ SK TN TR TS UK UA UP WB".split(" "),
+);
+export const knownState = (plate: string) => plate.length < 2 || STATE_CODES.has(plate.slice(0, 2));
+
 const fits = (plate: string, chars: string) =>
   PLATE.test(chars) || PLATE_PREFIX.test(plate + chars) || PLATE.test(plate + chars) || TOO_MANY_DIGITS.test(plate + chars);
 
@@ -317,6 +323,11 @@ function hearVehicle(d: Details, heard: string, ctx: Context): DetailReply {
   if (over) {
     d.plate = over[1];
     return miss(d, "vehicle", `मैंने ${digitsInWords(over[2])} सुना, यह ${hindiNumber(over[2].length)} अंक हैं। आख़िरी नंबर चार अंकों का होता है। `, ctx);
+  }
+  if ((PLATE.test(joined) || PLATE_PREFIX.test(joined)) && !knownState(joined)) {
+    const state = joined.slice(0, 2);
+    d.plate = "";
+    return miss(d, "vehicle", `मैंने ${lettersInWords(state)} सुना, यह किसी राज्य का कोड नहीं है। `, ctx);
   }
   if (PLATE.test(joined) || PLATE_PREFIX.test(joined)) {
     d.plate = joined;

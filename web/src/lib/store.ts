@@ -52,3 +52,26 @@ export function latestForSession(session: string): Load | undefined {
   }
   return latest;
 }
+
+export const allLoads = () => [...loads.values()];
+
+// Puts back loads saved before a restart. Loads already here win.
+export function restoreLoads(saved: Load[]) {
+  for (const load of saved) if (!loads.has(load.id)) loads.set(load.id, load);
+}
+
+// A click the desk retried after a slow answer reuses its request id, so it
+// gets the load the first click made instead of dialling everyone again.
+const g2 = globalThis as unknown as { __bhaadaRequests?: Map<string, { loadId: string; at: number }> };
+const requests = (g2.__bhaadaRequests ??= new Map());
+const REQUEST_TTL = 15 * 60_000;
+
+export function loadForRequest(requestId: string | undefined, now = Date.now()): Load | undefined {
+  if (!requestId) return undefined;
+  for (const [key, r] of requests) if (now - r.at > REQUEST_TTL) requests.delete(key);
+  const hit = requests.get(requestId);
+  return hit ? loads.get(hit.loadId) : undefined;
+}
+
+export const rememberRequest = (requestId: string | undefined, loadId: string, now = Date.now()) =>
+  requestId ? void requests.set(requestId, { loadId, at: now }) : undefined;

@@ -7,6 +7,7 @@ import { CallCard } from "@/components/CallCard";
 import Nav from "@/components/Nav";
 import { DEMO_CONTACTS, DEMO_LOAD } from "@/lib/demo.ts";
 import { SAMPLE_INTAKE } from "@/lib/intake.ts";
+import { type LaneStats, type RecentBooking, confirmationText, whatsAppLink } from "@/lib/history.ts";
 import { hasPhone, noTruckReason } from "@/lib/loads.ts";
 import { inr } from "@/lib/negotiate.ts";
 import type { Contact, Load, Turn } from "@/lib/types.ts";
@@ -85,6 +86,18 @@ export default function Desk() {
   const [level, setLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  // Real calls ring real phones, so they need the desk passcode. Kept for this tab only.
+  const [passcode, setPasscode] = useState("");
+  // The pollers run in intervals set up earlier, so they read the passcode from a ref.
+  const passcodeRef = useRef("");
+  useEffect(() => {
+    passcodeRef.current = passcode;
+  }, [passcode]);
+  // One id per click. A click retried after a slow answer reuses it, so the
+  // server hands back the first load instead of dialling everyone again.
+  const requestId = useRef<string | null>(null);
+  const [lane, setLane] = useState<LaneStats | null>(null);
+  const [bookings, setBookings] = useState<RecentBooking[]>([]);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const poll = useRef<ReturnType<typeof setInterval> | null>(null);
   const watch = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -127,6 +140,31 @@ export default function Desk() {
     };
   }, []);
 
+  // Past bookings on this route, to set the budget by.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (!form.from.trim() || !form.to.trim()) return setLane(null);
+      fetch(`/api/lanes?from=${encodeURIComponent(form.from)}&to=${encodeURIComponent(form.to)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then(setLane)
+        .catch(() => setLane(null));
+    }, 500);
+    return () => clearTimeout(t);
+  }, [form.from, form.to]);
+
+  // Real bookings, flagged ones first. They hold phone numbers, so they need the passcode.
+  const settled = load ? load.status !== "calling" : false;
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (!passcode.trim()) return setBookings([]);
+      fetch("/api/bookings", { headers: { "x-desk-passcode": passcode } })
+        .then((r) => (r.ok ? r.json() : []))
+        .then(setBookings)
+        .catch(() => setBookings([]));
+    }, 600);
+    return () => clearTimeout(t);
+  }, [passcode, settled]);
+
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
   const updateContact = (id: string, patch: Partial<Contact>) =>
@@ -165,7 +203,7 @@ export default function Desk() {
     if (poll.current) clearInterval(poll.current);
     let settledAt: number | undefined;
     poll.current = setInterval(async () => {
-      const r = await fetch(`/api/loads/${id}`).catch(() => null);
+      const r = await fetch(`/api/loads/${id}`, { headers: { "x-desk-passcode": passcodeRef.current } }).catch(() => null);
       // Loads are held in memory, so a server restart loses them for good.
       if (r?.status === 404) {
         if (poll.current) clearInterval(poll.current);
@@ -190,14 +228,17 @@ export default function Desk() {
   }
 
   async function post(body: object) {
+    requestId.current ??= `req_${crypto.randomUUID()}`;
     const res = await fetch("/api/loads", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      headers: { "Content-Type": "application/json", "x-desk-passcode": passcode },
+      body: JSON.stringify({ ...body, requestId: requestId.current }),
     }).catch(() => null);
-    if (!res) return setError("Couldn't reach the server. Check that it's running and try again.");
+    if (!res) return setError("Couldn't reach the server. It may be waking up: wait a minute, then click again. It won't call anyone twice.");
     const next = await res.json().catch(() => null);
-    if (!next) return setError("The server didn't answer properly. It may be waking up, so try again in a minute.");
+    if (!next) return setError("The server didn't answer properly. It may be waking up: wait a minute, then click again. It won't call anyone twice.");
+    // The server answered: the next click is a new request.
+    requestId.current = null;
     if (!res.ok) return setError(next.error ?? "The load couldn't be posted.");
     setLoad(next);
     follow(next.id);
@@ -247,6 +288,7 @@ export default function Desk() {
   function phoneIn() {
     if (!sdk.current) return setError("The calling library is still loading. Try again in a second.");
     reset();
+    if (!passcode.trim()) return setError("Enter the desk passcode under [04] Calls first. A phone-in rings real owners.");
     const owners = filledContacts().filter((c) => c.phone.trim());
     const bad = owners.find((c) => !hasPhone(c));
     if (bad) return setError(`${bad.name} has a phone number that isn't valid: ${bad.phone}. Use 10 digits.`);
@@ -256,7 +298,7 @@ export default function Desk() {
     const session = newSession();
     const call = new sdk.current.BolnaWebCall({
       sessionUrl: "/api/bolna/session",
-      userData: { transporter: form.transporter, session_id: session, owners: JSON.stringify(owners) },
+      userData: { transporter: form.transporter, session_id: session, owners: JSON.stringify(owners), desk_key: passcode },
     });
     webCall.current = call;
     setLine({ kind: "live", state: "connecting", turns: [] });
@@ -272,7 +314,9 @@ export default function Desk() {
     const until = Date.now() + 6 * 60_000;
     watch.current = setInterval(async () => {
       if (Date.now() > until && watch.current) clearInterval(watch.current);
-      const r = await fetch(`/api/loads?session=${session}`).catch(() => null);
+      const r = await fetch(`/api/loads?session=${session}`, { headers: { "x-desk-passcode": passcodeRef.current } }).catch(
+        () => null,
+      );
       if (!r?.ok) {
         // Not posted yet: show what the transporter has said so far.
         const draft = await fetch(`/api/bolna/draft?session=${session}`).catch(() => null);
@@ -455,6 +499,12 @@ export default function Desk() {
                 <p className={styles.hint}>
                   Owners never hear your maximum. Once one agrees, the other agents only book below that rate.
                 </p>
+                {lane && (
+                  <p className={`${styles.hint} mono`}>
+                    Booked on this route before: last {inr(lane.last)}
+                    {lane.count > 1 && `, ${inr(lane.low)} to ${inr(lane.high)} over ${lane.count} loads`}
+                  </p>
+                )}
               </fieldset>
 
               <fieldset className={styles.group}>
@@ -526,6 +576,17 @@ export default function Desk() {
                     ? "Every owner with a phone number gets a real call, in either mode. The rest are simulated and share the same agent channel."
                     : "Real calls switch on once BOLNA_API_KEY and BOLNA_AGENT_ID are set on the server."}
                 </p>
+                {config.live && (
+                  <label>
+                    Desk passcode, for real calls and phone-ins
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={passcode}
+                      onChange={(e) => setPasscode(e.target.value)}
+                    />
+                  </label>
+                )}
               </fieldset>
 
               {error && (
@@ -538,6 +599,32 @@ export default function Desk() {
                 {calling ? "Agents on the phones…" : starting ? "Posting…" : `Start ${owners.length} agents`}
               </button>
             </form>
+
+            {bookings.length > 0 && (
+              <section className={styles.group} aria-label="Recent real bookings">
+                <p className="mono">Recent real bookings</p>
+                <ul className={styles.bookings}>
+                  {bookings.map((b) => (
+                    <li key={b.loadId} data-flagged={b.detailsToCheck}>
+                      <strong>
+                        {b.ownerName}, {inr(b.rate)}
+                      </strong>
+                      <span>
+                        {b.from.split(",")[0]} to {b.to}, {b.pickup}
+                      </span>
+                      <span className="mono">
+                        {b.vehicle || "Vehicle pending"} · {b.driverPhone || "Driver pending"}
+                      </span>
+                      {b.detailsToCheck && (
+                        <span className={styles.flag}>
+                          Numbers need a check. <a href={`tel:${b.ownerPhone}`}>Call {b.ownerName.split(" ")[0]}</a>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
 
           <section className={styles.calls} aria-label="Calls">
@@ -601,6 +688,7 @@ export default function Desk() {
                       {load.booking.detailsToCheck && (
                         <p className={styles.flag}>Vehicle or driver number unclear. Confirm with the owner.</p>
                       )}
+                      <Confirmations load={load} />
                     </>
                   )}
                   {load.status === "no_truck" && (
@@ -626,5 +714,32 @@ export default function Desk() {
         </div>
       </main>
     </>
+  );
+}
+
+// The confirmation the agent promises at the end of the call, one tap away on WhatsApp.
+function Confirmations({ load }: { load: Load }) {
+  const b = load.booking;
+  const owner = load.calls.find((c) => c.id === b?.callId);
+  if (!b || !owner?.live) return null;
+  const text = confirmationText(load);
+  const toOwner = whatsAppLink(owner.contact.phone, text);
+  const toDriver = b.driverPhone ? whatsAppLink(b.driverPhone, text) : null;
+  if (!toOwner && !toDriver) return null;
+  return (
+    <p className={styles.confirm}>
+      Send the confirmation on WhatsApp:{" "}
+      {toOwner && (
+        <a href={toOwner} target="_blank" rel="noreferrer">
+          to {b.ownerName.split(" ")[0]}
+        </a>
+      )}
+      {toOwner && toDriver && " · "}
+      {toDriver && (
+        <a href={toDriver} target="_blank" rel="noreferrer">
+          to the driver
+        </a>
+      )}
+    </p>
   );
 }

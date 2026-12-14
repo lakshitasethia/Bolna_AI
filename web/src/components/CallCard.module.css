@@ -205,6 +205,15 @@
   color: var(--brand-ink);
 }
 
+.recording {
+  align-self: flex-start;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--brand-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pulse,
   .transcript li {
