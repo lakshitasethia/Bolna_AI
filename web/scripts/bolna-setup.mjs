@@ -94,7 +94,9 @@ function agentBody({ name, welcome, prompt, tools, webhook, maxSeconds, hints })
             call_cancellation_prompt:
               "End the call as soon as the assistant has said a closing line that thanks the person and ends with 'नमस्ते' (for example after the details are confirmed, or the truck is not free), or the other person says goodbye. Do not end it while the assistant is still asking for a number or reading details back.",
             incremental_delay: 1500,
-            check_if_user_online: true,
+            // Off: Bolna asked "जी, आप सुन रहे हैं?" right after the goodbye, which
+            // kept the call open. Silence now just ends the call.
+            check_if_user_online: false,
             check_user_online_message: "जी, आप सुन रहे हैं?",
             trigger_user_online_message_after: 10,
           },

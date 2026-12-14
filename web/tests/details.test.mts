@@ -86,7 +86,7 @@ test("a number split across many short turns is joined in order", () => {
 test("the second real call: fragments that confused the agent now fit", () => {
   // "पेमेंट 10" was "MH 10" misheard: the 10 alone can't start a plate.
   const { d, replies } = play("पेमेंट। 10।", "एम एच 10", "सी डी", "5678");
-  assert.match(replies[0].say, /गाड़ी नंबर में नहीं बैठा/);
+  assert.match(replies[0].say, /पहले स्टेट और आरटीओ कोड/);
   assert.equal(d.plate, "MH10CD5678");
   assert.equal(d.stage, "phone");
 });
@@ -151,4 +151,18 @@ test("the read-back never books without a clear yes", () => {
   assert.equal(d.stage, "confirm");
   assert.equal(last.end, undefined);
   assert.match(last.say, /हाँ या ना/);
+});
+
+test("the fourth real call, replayed: no miss for the accept line, 'ये बी' is AB, a restarted last four", () => {
+  const { d, replies } = play("35,000 कन्फर्म कीजिए।", "एम एच 12।", "ये। बी।", "1।", "1 2 3 4।");
+  assert.doesNotMatch(replies[0].say, /नहीं बैठा/);
+  assert.equal(d.misses.vehicle, 0);
+  assert.equal(d.plate, "MH12AB1234");
+  assert.equal(d.stage, "phone");
+  assert.match(replies[4].say, /गाड़ी नंबर एम एच बारह, ए बी, एक दो तीन चार/);
+});
+
+test("'ये' isn't A outside the series", () => {
+  assert.equal(hearCharacters("ये एम एच 12", { yeIsA: false }), "MH12");
+  assert.equal(play("ये एम एच 12").d.plate, "MH12");
 });

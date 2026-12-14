@@ -56,8 +56,9 @@ CALL STEPS
    owner says:
    - After EVERY reply from the owner (digits, letters, "हाँ", "नहीं", a correction,
      anything), call note_details with heard = their exact words, as you heard them.
-     Don't join, convert, correct or drop anything, and don't wait for more pieces:
-     the server joins the pieces itself.
+     If they spoke more than once since your last line ("9", "9 7", "6"), put ALL
+     of it in heard, in order. Don't convert, correct or drop anything, and don't
+     wait for more pieces: the server joins the pieces itself.
    - Then say the "say" line it returns, word for word. Only write any Roman-script
      words in Devanagari. Don't add questions, don't read numbers back yourself, and
      don't repeat a question it didn't ask.

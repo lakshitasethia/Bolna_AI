@@ -18,6 +18,8 @@ export interface Details {
   pendingNum?: string; // four digits said before the series letters
   phone: string; // digits heard so far
   misses: { vehicle: number; phone: number; confirm: number };
+  // Set once the owner has been asked for the vehicle number and answered.
+  asked?: boolean;
   gaveUp: { vehicle?: boolean; phone?: boolean };
 }
 
@@ -63,7 +65,13 @@ const LETTER_KEYS = [...LETTER_WORDS.keys()].sort((a, b) => b.length - a.length)
 
 // "जी" and "के" are also everyday words ("राजू जी", "गाड़ी के"); they only
 // count as G and K right next to another letter.
-const AMBIGUOUS = new Set([fold("जी"), fold("के")]);
+const AMBIGUOUS = new Map([
+  [fold("जी"), "G"],
+  [fold("के"), "K"],
+]);
+// "ये बी": the transcriber writes the letter A as "ये" ("this"). Only taken
+// when the series letters are what's being asked for.
+const YE = fold("ये");
 const REPEAT: Record<string, number> = { [fold("डबल")]: 2, double: 2, [fold("ट्रिपल")]: 3, triple: 3 };
 // "बता दो", "एक सेकंड": number words that aren't numbers.
 const VERBS = new Set(["बता", "लिख", "कर", "दे", "ले", "लिखो", "बताओ"].map(fold));
@@ -89,7 +97,7 @@ type Token = { kind: "letters" | "digits"; value: string } | { kind: "maybe"; va
  * The letters and digits in what an owner said, in order:
  * "एम एच 10" -> "MH10", "सीडी। 35678" -> "CD35678", "नौ आठ डबल सात" -> "9877".
  */
-export function hearCharacters(heard: string, { keepLeadingJi = false } = {}): string {
+export function hearCharacters(heard: string, { keepLeadingJi = false, yeIsA = false } = {}): string {
   const words = fold(heard)
     .replace(/[०-९]/g, (d) => String(DEVANAGARI_DIGITS.indexOf(d)))
     .replace(/[।|,.!?;:()"'“”‘’\-–—/]/g, " ")
@@ -115,7 +123,8 @@ export function hearCharacters(heard: string, { keepLeadingJi = false } = {}): s
       const verbBefore = prev !== undefined && VERBS.has(prev);
       const timeAfter = next !== undefined && TIME_WORDS.has(next);
       if (!verbBefore && !timeAfter) token = { kind: "digits", value: NUMBER_WORDS.get(lower)! };
-    } else if (AMBIGUOUS.has(raw)) token = { kind: "maybe", value: LETTER_WORDS.get(raw)! };
+    } else if (AMBIGUOUS.has(raw)) token = { kind: "maybe", value: AMBIGUOUS.get(raw)! };
+    else if (yeIsA && raw === YE) token = { kind: "maybe", value: "A" };
     else {
       const spelled = spellLetters(raw);
       if (spelled) token = { kind: "letters", value: spelled };
@@ -231,9 +240,17 @@ const fits = (plate: string, chars: string) =>
 function hearVehicle(d: Details, heard: string, ctx: Context): DetailReply {
   // A leading "जी" is usually "yes", but it can be the G of a series ("जी बी").
   // Take it as a letter only when that still makes a valid plate.
-  const withJi = hearCharacters(heard, { keepLeadingJi: true });
-  const plain = hearCharacters(heard);
+  const yeIsA = /^[A-Z]{2}\d{1,2}$/.test(d.plate);
+  const withJi = hearCharacters(heard, { keepLeadingJi: true, yeIsA });
+  const plain = hearCharacters(heard, { yeIsA });
   const chars = withJi !== plain && fits(d.plate, withJi) ? withJi : plain;
+
+  // The first time round the model often passes the line that agreed the rate
+  // ("35,000 कन्फर्म कीजिए") before the owner has heard the question. Ask it,
+  // without counting it as a wrong answer.
+  const first = !d.asked;
+  d.asked = true;
+  if (first && !d.plate && !fits("", chars)) return { say: vehicleQuestion(d) };
   if (!chars) return miss(d, "vehicle", "माफ़ कीजिए, सुनाई नहीं दिया। ", ctx);
 
   // A whole number said again from the start replaces what we had.
@@ -241,6 +258,12 @@ function hearVehicle(d: Details, heard: string, ctx: Context): DetailReply {
   const joined = restart && !PLATE_PREFIX.test(d.plate + chars) ? chars : d.plate + chars;
 
   const over = joined.match(TOO_MANY_DIGITS);
+  // "एक" ... "1 2 3 4": the owner started the last four and then said all four.
+  if (over && /^\d{4}$/.test(chars)) {
+    d.plate = over[1] + chars;
+    advance(d);
+    return { say: `गाड़ी नंबर ${plateInWords(d.plate)}। ${detailQuestion(d, ctx)}` };
+  }
   if (over) {
     d.plate = over[1];
     return miss(d, "vehicle", `मैंने ${digitsInWords(over[2])} सुना, यह ${hindiNumber(over[2].length)} अंक हैं। आख़िरी नंबर चार अंकों का होता है। `, ctx);
