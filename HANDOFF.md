@@ -15,14 +15,14 @@ The project has been built on free tiers only.
 
 | Piece | Where | State | Notes |
 |---|---|---|---|
-| Web app and API | Render web service, https://bolna-ai.onrender.com | Live | Free instance, Node 24 |
+| Web app and API | Render web service `bhaada-goa`, https://bhaada-goa.onrender.com | Live | Free instance, Node 24. Deploys from cheeselayers_goa_buildathon `main`. Env vars come from the linked Render env group `bhaada`. The older `Bolna_AI` service (https://bolna-ai.onrender.com) is no longer used by the agents or the site |
 | Bolna caller agent, "Bhaada caller" | Bolna account | Live, points at Render | Rings the owners |
 | Bolna intake agent, "Bhaada intake" | Bolna account | Live, points at Render | Takes the transporter's call |
 | Voice | Sarvam `bulbul:v3`, voice Suhani, hosted through Bolna | In use | |
-| Source | https://github.com/lakshitasethia/Bolna_AI, `main` | Public repo | |
+| Source | https://github.com/lakshitasethia/cheeselayers_goa_buildathon, `main` | Public repo | https://github.com/lakshitasethia/Bolna_AI still builds the Vercel site |
 | Chatterbox voice | Google Colab | **Not running** | The voices registered in Bolna point at dead tunnels. Don't select them |
 | Telegram alerts | | **Not set up** | The code is there, but the bot token and chat id are empty |
-| Public site | Vercel, https://bhaada.vercel.app | Live, pages only | Project is in the `lexis-projects-2967fc9f` team and deploys from `main`. `next.config.ts` sends all `/api/*` to Render, because Vercel instances don't share the in-memory store. No env vars are needed there |
+| Public site | Vercel, https://bhaada.vercel.app | Live, pages only | Project is in the `lexis-projects-2967fc9f` team and deploys from `main`. `next.config.ts` sends all `/api/*` to Render, because Vercel instances don't share the in-memory store. `BHAADA_API_ORIGIN` on Vercel names the Render service |
 
 ### Render settings
 
@@ -40,7 +40,7 @@ Environment variables on Render: `BOLNA_API_KEY`, `BOLNA_AGENT_ID`, `BOLNA_INTAK
 ### Things that will catch you out
 
 - **A push doesn't update the agents.** Render deploys the app from `main`, but the prompts and settings in `web/scripts/` live on Bolna. After changing them, run `cd web && node scripts/bolna-setup.mjs`. It updates the agents on Bolna straight away, so any later call picks up the change.
-- **The setup script reads `web/.env.local`.** `PUBLIC_URL` there must stay `https://bolna-ai.onrender.com`, or the agents get pointed somewhere else.
+- **The setup script reads `web/.env.local`.** `PUBLIC_URL` there must stay `https://bhaada-goa.onrender.com`, or the agents get pointed somewhere else.
 - **Every Render restart wipes all loads.** Sleeping and deploying both restart it, so don't push during a live call. After a restart, a call still in progress gets "Unknown load or call" from the tools.
 - **The site sleeps when idle.** The first request took 46 seconds when measured on 31 Oct. Open the site a minute or two before a demo.
 - **`BHAADA_TOOL_TOKEN` must match.** The setup script stores it in the agents' tools, and Render checks it. Change it in both places, or every tool call returns 401.
@@ -183,7 +183,7 @@ These two were on the landing page as scripted examples. They were never built, 
 Use a simulated load with empty phone numbers instead, either in the desk's simulated mode or like this:
 
 ```bash
-curl -X POST https://bolna-ai.onrender.com/api/loads \
+curl -X POST https://bhaada-goa.onrender.com/api/loads \
   -H 'Content-Type: application/json' \
   -d '{"transporter":"Test","from":"Okhla, Delhi","to":"Jaipur","pickup":"kal subah 6 baje",
        "truck":"32 ft container","weightTons":20,"target":35000,"ceiling":38000,"mode":"sim",
