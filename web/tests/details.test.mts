@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { type Context, type DetailReply, hearCharacters, hearDetail, plateInWords, startDetails } from "../src/lib/details.ts";
+import { type Context, type DetailReply, dropEchoes, hearCharacters, hearDetail, plateInWords, startDetails } from "../src/lib/details.ts";
 import { digitsInWords, mobileInWords, rupeesInWords } from "../src/lib/hindi.ts";
 
 const ctx: Context = { rate: 35000, pickup: "kal subah 6 baje", name: "Raju" };
@@ -165,4 +165,15 @@ test("the fourth real call, replayed: no miss for the accept line, 'ये ब�
 test("'ये' isn't A outside the series", () => {
   assert.equal(hearCharacters("ये एम एच 12", { yeIsA: false }), "MH12");
   assert.equal(play("ये एम एच 12").d.plate, "MH12");
+});
+
+test("the fifth real call, replayed: overlapping pieces from the transcriber are joined once", () => {
+  // What the agent passed on: every fragment, each repeating the end of the last.
+  const { d, replies } = play("एम एच 12।", "ए। बी।", "1। 1, 2। 2, 3, 4।", "97695 ।", "8। 8 1। 1177।", "सब सही है।");
+  assert.equal(d.misses.vehicle, 0);
+  assert.match(replies[2].say, /गाड़ी नंबर एम एच बारह, ए बी, एक दो तीन चार/);
+  assert.equal(d.phone, "9769581177");
+  assert.equal(d.stage, "done");
+  assert.equal(dropEchoes("12234", 4), "1234");
+  assert.equal(dropEchoes("98290412345", 10), null);
 });

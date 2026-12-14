@@ -234,6 +234,23 @@ function miss(d: Details, field: "vehicle" | "phone", sorry: string, ctx: Contex
   return { say: `${sorry}${detailQuestion(d, ctx)}` };
 }
 
+// The transcriber sends overlapping pieces: "1 2 3 4" said slowly arrives as
+// "1", "1, 2", "2, 3, 4". When there are too many digits, drop repeated digits
+// (earliest first) until the count is right. The read-back catches a wrong guess.
+export function dropEchoes(digits: string, want: number): string | null {
+  let extra = digits.length - want;
+  if (extra <= 0) return null;
+  let out = "";
+  for (let i = 0; i < digits.length; i++) {
+    if (extra > 0 && i > 0 && digits[i] === digits[i - 1]) {
+      extra--;
+      continue;
+    }
+    out += digits[i];
+  }
+  return extra === 0 ? out : null;
+}
+
 const fits = (plate: string, chars: string) =>
   PLATE.test(chars) || PLATE_PREFIX.test(plate + chars) || PLATE.test(plate + chars) || TOO_MANY_DIGITS.test(plate + chars);
 
@@ -261,6 +278,12 @@ function hearVehicle(d: Details, heard: string, ctx: Context): DetailReply {
   // "एक" ... "1 2 3 4": the owner started the last four and then said all four.
   if (over && /^\d{4}$/.test(chars)) {
     d.plate = over[1] + chars;
+    advance(d);
+    return { say: `गाड़ी नंबर ${plateInWords(d.plate)}। ${detailQuestion(d, ctx)}` };
+  }
+  const unechoed = over && dropEchoes(over[2], 4);
+  if (over && unechoed) {
+    d.plate = over[1] + unechoed;
     advance(d);
     return { say: `गाड़ी नंबर ${plateInWords(d.plate)}। ${detailQuestion(d, ctx)}` };
   }
@@ -295,6 +318,7 @@ function hearPhone(d: Details, chars: string, ctx: Context): DetailReply {
   // A whole number said again replaces the pieces.
   if (/^(?:91|0)?[6-9]\d{9}$/.test(digits)) joined = digits;
   joined = joined.replace(/^(?:91|0)(?=[6-9]\d{9}$)/, "");
+  if (joined.length > 10) joined = dropEchoes(joined, 10) ?? joined;
 
   if (joined.length < 10) {
     d.phone = joined;
