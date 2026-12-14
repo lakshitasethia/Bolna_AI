@@ -20,6 +20,7 @@ export interface Details {
   misses: { vehicle: number; phone: number; confirm: number };
   // Set once the owner has been asked for the vehicle number and answered.
   asked?: boolean;
+  nodded?: { vehicle?: boolean; phone?: boolean };
   gaveUp: { vehicle?: boolean; phone?: boolean };
 }
 
@@ -251,6 +252,31 @@ export function dropEchoes(digits: string, want: number): string | null {
   return extra === 0 ? out : null;
 }
 
+// The same pieces, kept apart: "1। 1, 2, 3। 2, 3, 4।" -> ["1", "123", "234"].
+const digitGroups = (heard: string) =>
+  heard
+    .split(/[।|.]/)
+    .map((piece) => hearCharacters(piece).replace(/\D/g, ""))
+    .filter(Boolean);
+
+// Joins pieces that repeat the end of the one before: "1" + "123" + "234" -> "1234".
+export function mergeOverlaps(start: string, groups: string[]): string {
+  let out = start;
+  for (const g of groups) {
+    let k = Math.min(out.length, g.length);
+    while (k > 0 && !out.endsWith(g.slice(0, k))) k--;
+    out += g.slice(k);
+  }
+  return out;
+}
+
+// Too many digits: first undo overlapping pieces, then repeated digits.
+function trimTo(start: string, heard: string, want: number): string | null {
+  const merged = mergeOverlaps(start, digitGroups(heard));
+  if (merged.length === want) return merged;
+  return dropEchoes(start + digitGroups(heard).join(""), want);
+}
+
 const fits = (plate: string, chars: string) =>
   PLATE.test(chars) || PLATE_PREFIX.test(plate + chars) || PLATE.test(plate + chars) || TOO_MANY_DIGITS.test(plate + chars);
 
@@ -281,7 +307,8 @@ function hearVehicle(d: Details, heard: string, ctx: Context): DetailReply {
     advance(d);
     return { say: `गाड़ी नंबर ${plateInWords(d.plate)}। ${detailQuestion(d, ctx)}` };
   }
-  const unechoed = over && dropEchoes(over[2], 4);
+  const before = d.plate.match(/^[A-Z]{2}\d{1,2}[A-Z]{1,3}(\d*)$/)?.[1] ?? "";
+  const unechoed = over && /^\d+$/.test(chars) && trimTo(before, heard, 4);
   if (over && unechoed) {
     d.plate = over[1] + unechoed;
     advance(d);
@@ -310,7 +337,8 @@ function hearVehicle(d: Details, heard: string, ctx: Context): DetailReply {
   return miss(d, "vehicle", "यह गाड़ी नंबर में नहीं बैठा। ", ctx);
 }
 
-function hearPhone(d: Details, chars: string, ctx: Context): DetailReply {
+function hearPhone(d: Details, heard: string, ctx: Context): DetailReply {
+  const chars = hearCharacters(heard);
   const digits = chars.replace(/O/g, "0").replace(/\D/g, "");
   if (!digits) return miss(d, "phone", "माफ़ कीजिए, सुनाई नहीं दिया। ", ctx);
 
@@ -318,7 +346,7 @@ function hearPhone(d: Details, chars: string, ctx: Context): DetailReply {
   // A whole number said again replaces the pieces.
   if (/^(?:91|0)?[6-9]\d{9}$/.test(digits)) joined = digits;
   joined = joined.replace(/^(?:91|0)(?=[6-9]\d{9}$)/, "");
-  if (joined.length > 10) joined = dropEchoes(joined, 10) ?? joined;
+  if (joined.length > 10) joined = trimTo(d.phone, heard, 10) ?? joined;
 
   if (joined.length < 10) {
     d.phone = joined;
@@ -413,7 +441,13 @@ export function hearDetail(d: Details, heard: string, ctx: Context): DetailReply
     const which = field === "vehicle" ? "गाड़ी नंबर" : "ड्राइवर का नंबर";
     return { say: `कोई बात नहीं, ${which} ऑफ़िस से कन्फ़र्म कर लेंगे। ${detailQuestion(d, ctx)}` };
   }
-  return field === "vehicle" ? hearVehicle(d, heard, ctx) : hearPhone(d, hearCharacters(heard), ctx);
+  // "ठीक है", "जी": a nod, not an answer. Ask again without counting a miss.
+  // Only the first nod is free, so an owner who only ever says "हाँ" still moves on.
+  if (d.asked && !d.nodded?.[field] && !hearCharacters(heard) && YES.test(heard) && !NO.test(heard)) {
+    d.nodded = { ...d.nodded, [field]: true };
+    return { say: detailQuestion(d, ctx) };
+  }
+  return field === "vehicle" ? hearVehicle(d, heard, ctx) : hearPhone(d, heard, ctx);
 }
 
 /** The context for one call's read-back and goodbye. */

@@ -140,7 +140,8 @@ const caller = agentBody({
   prompt: CALLER_PROMPT,
   tools: callerTools(host, token),
   webhook: `${host}/api/bolna/webhook`,
-  maxSeconds: 240,
+  // Bargaining plus spelling out two numbers ran past 4 minutes on a real call.
+  maxSeconds: 420,
   hints: {
     context:
       "Hindi phone call with an Indian truck owner about a freight load. They name rates in rupees, read out a vehicle number like MH 12 AB 1234 letter by letter, and a ten digit mobile number digit by digit.",

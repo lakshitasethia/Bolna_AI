@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { type Context, type DetailReply, dropEchoes, hearCharacters, hearDetail, plateInWords, startDetails } from "../src/lib/details.ts";
+import { type Context, type DetailReply, dropEchoes, hearCharacters, hearDetail, mergeOverlaps, plateInWords, startDetails } from "../src/lib/details.ts";
 import { digitsInWords, mobileInWords, rupeesInWords } from "../src/lib/hindi.ts";
 
 const ctx: Context = { rate: 35000, pickup: "kal subah 6 baje", name: "Raju" };
@@ -133,7 +133,8 @@ test("a vague 'no' at the read-back asks which detail is wrong", () => {
 });
 
 test("after three misses the detail is flagged for a person and the call moves on", () => {
-  const { d, last } = play("ठीक", "हम्म", "अच्छा");
+  // One nod is free; the next three replies with nothing in them count.
+  const { d, last } = play("ठीक", "हम्म", "हम्म", "अच्छा");
   assert.equal(d.gaveUp.vehicle, true);
   assert.equal(d.stage, "phone");
   assert.match(last.say, /ऑफ़िस से कन्फ़र्म कर लेंगे/);
@@ -176,4 +177,18 @@ test("the fifth real call, replayed: overlapping pieces from the transcriber are
   assert.equal(d.stage, "done");
   assert.equal(dropEchoes("12234", 4), "1234");
   assert.equal(dropEchoes("98290412345", 10), null);
+});
+
+test("the sixth real call, replayed: pieces overlapping by two digits, and a nod mid-number", () => {
+  const { d, replies } = play("एम एच 12।", "ए। बी।", "1। 1, 2, 3। 2, 3, 4।");
+  assert.equal(d.plate, "MH12AB1234");
+  assert.equal(d.misses.vehicle, 0);
+  assert.match(replies[2].say, /ड्राइवर का मोबाइल नंबर बताइए/);
+  const nod = hearDetail(d, "ठीक है।", ctx);
+  assert.match(nod.say, /^ड्राइवर का मोबाइल नंबर बताइए/);
+  assert.equal(d.misses.phone, 0);
+  hearDetail(d, "97695।", ctx);
+  hearDetail(d, "8। 8 1। 1, 1, 7, 7।", ctx);
+  assert.equal(d.phone, "9769581177");
+  assert.equal(mergeOverlaps("", ["1", "12", "234"]), "1234");
 });
